@@ -113,7 +113,7 @@ async function testGg(t) {
   const state = q.get('state') || h.get('state');
   if (q.toString() || h.toString()) history.replaceState(null, '', redirect);
   try {
-    if (err) log(false, `${state === 'gg' ? 'Google' : 'Microsoft'}: ${q.get('error_description') || err}`);
+    if (err) log(false, `${state === 'gg' ? 'Google' : 'Microsoft'}: ${[...q, ...h].filter(([k]) => k !== 'state').map(([k, v]) => `${k}=${v}`).join(' · ')}`);
     else if (state === 'ms' && q.get('code')) await testMs(q.get('code'));
     else if (state === 'gg' && h.get('access_token')) await testGg(h.get('access_token'));
   } catch (e) {
