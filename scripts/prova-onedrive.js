@@ -96,8 +96,8 @@ async function run(bundle) {
   assert.equal((await fs.stat('.lampada/markdown')).type, 'folder');
   assert.equal(new TextDecoder().decode(await fs.read('.lampada/markdown/nwt/gen.md')), new TextDecoder().decode(testo), 'testo decompresso');
   assert.deepEqual([...new Uint8Array(await fs.read('.lampada/markdown/nwt/img.jpg'))], [255, 216, 9, 9], 'immagine così com\'è');
-  assert.equal(ranges, 2, 'un pezzo per file, non il pacchetto intero');
-  await fs.read('.lampada/markdown/nwt/gen.md'); assert.equal(ranges, 2, 'seconda volta dalla cache');
+  assert.equal(ranges, 0, 'pacchetto piccolo: scaricato intero, niente pezzi');
+  assert.equal(downloads, 2 + 1, 'e una volta sola per due file');
   // Scritto qui dentro .lampada: vale più del pacchetto
   await fs.write('.lampada/markdown/nwt/gen.md', 'mio');
   assert.equal(new TextDecoder().decode(await fs.read('.lampada/markdown/nwt/gen.md')), 'mio');

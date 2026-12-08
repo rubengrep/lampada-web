@@ -6,8 +6,9 @@
  * - Elenco dei file: una volta tutto con /delta, poi solo le modifiche; resta nel browser (IndexedDB).
  * - Contenuto: scaricato quando serve e tenuto nel browser, finché OneDrive non dice che è cambiato (cTag).
  * - La biblioteca (.lampada) arriva a pacchetti (formato in src/onedrive.js di Lampada): .pacchetti/indice.json.gz dice
- *   dove sta ogni file, e di un pacchetto si chiedono a OneDrive solo i byte di quel file. Un file scritto qui
- *   (fuori dai pacchetti) vale più di quello nel pacchetto.
+ *   dove sta ogni file, e di un pacchetto si chiedono a OneDrive solo i byte di quel file (i pacchetti piccoli, come
+ *   le note, si scaricano interi). Un file scritto qui resta singolo accanto ai pacchetti e vale più di quello nel
+ *   pacchetto; Lampada sul computer lo prende, rifà il pacchetto e lo toglie.
  */
 import { idbGet, idbSet } from './vault.js';
 
@@ -143,7 +144,7 @@ async function onedriveFs(progress) {
       if (byPath.has(p)) continue;
       const pk = byPath.get(`.pacchetti/${e[0]}.bin`);
       if (!pk) continue;
-      byPath.set(p, { pk: pk.id, v: e, f: false, s: e[3], t: e[4], c: `${pk.c}@${e[1]}` });
+      byPath.set(p, { pk: pk.id, pc: pk.c, ps: pk.s, v: e, f: false, s: e[3], t: e[4], c: `${pk.c}@${e[1]}` });
       for (let d = parentOf(p); d && !byPath.has(d); d = parentOf(d)) byPath.set(d, { f: true, t: 0 });
     }
     for (const [p, it] of byPath) {
@@ -206,6 +207,17 @@ async function onedriveFs(progress) {
 
   /** I byte off…off+len-1 di un pacchetto: l'indirizzo di download di OneDrive (vale circa un'ora) accetta Range. */
   const urls = new Map();
+  // I pacchetti piccoli (le note, i dati) si scaricano interi una volta sola: centinaia di note = una richiesta.
+  const whole = new Map();
+  const SMALL = 8e6;
+  function wholePack(it) {
+    const k = `${it.pk}@${it.pc}`;
+    if (!whole.has(k)) {
+      for (const old of whole.keys()) if (old.startsWith(`${it.pk}@`)) whole.delete(old);
+      whole.set(k, graph(`/me/drive/items/${it.pk}/content`).then((r) => r.arrayBuffer()).catch((e) => (whole.delete(k), Promise.reject(e))));
+    }
+    return whole.get(k);
+  }
   async function range(id, off, len, retry) {
     let u = urls.get(id);
     if (!u || retry || Date.now() > u.until) {
@@ -292,7 +304,7 @@ async function onedriveFs(progress) {
       let d;
       if (it.v) {
         const [, off, len, , , z] = it.v;
-        const slice = await range(it.pk, off, len);
+        const slice = it.ps <= SMALL ? (await wholePack(it)).slice(off, off + len) : await range(it.pk, off, len);
         d = z ? (await squeeze(slice, 'deflate-raw', true)).buffer : slice;
       } else d = await (await graph(`/me/drive/items/${it.id}/content`)).arrayBuffer();
       idbSet(`od:${p}`, { c: it.c, d });
