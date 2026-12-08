@@ -23,11 +23,30 @@ async function run(bundle) {
   const obs = add(ROOT, '.obsidian'); const pl = add(obs.id, 'plugins'); const lp = add(pl.id, 'lampada'); add(lp.id, 'data.json', '{}');
   const nb = add(ROOT, 'Note Bibbia'); add(nb.id, 'a.md', '# A');
   for (let i = 0; i < 5; i++) add(nb.id, `n${i}.md`, `nota ${i}`);
+  // Biblioteca a pacchetti (formato di Lampada): un pacchetto con un testo compresso e un'immagine così com'è.
+  const squeeze = async (b, f) => new Uint8Array(await new Response(new Blob([b]).stream().pipeThrough(new CompressionStream(f))).arrayBuffer());
+  const testo = new TextEncoder().encode('In principio era la Parola. '.repeat(40));
+  const zTesto = await squeeze(testo, 'deflate-raw');
+  const img = new Uint8Array([255, 216, 9, 9]);
+  const packBytes = new Uint8Array([...zTesto, ...img]);
+  const pk = add(ROOT, '.pacchetti');
+  add(pk.id, 'markdown~nwt.bin', packBytes);
+  const indice = { v: 1, packs: { 'markdown~nwt': { sig: 's', size: packBytes.length } }, files: {
+    '.lampada/markdown/nwt/gen.md': ['markdown~nwt', 0, zTesto.length, testo.length, 5, 1],
+    '.lampada/markdown/nwt/img.jpg': ['markdown~nwt', zTesto.length, img.length, img.length, 6, 0],
+  } };
+  add(pk.id, 'indice.json.gz', await squeeze(new TextEncoder().encode(JSON.stringify(indice)), 'gzip'));
   let downloads = 0;
+  let ranges = 0;
   globalThis.localStorage = { m: { 'lampada-od-token': JSON.stringify({ a: 'x', r: 'y', e: Date.now() + 1e7 }), 'lampada-ms-client': 'id' }, getItem(k) { return this.m[k] ?? null; }, setItem(k, v) { this.m[k] = v; }, removeItem(k) { delete this.m[k]; } };
   globalThis.location = { protocol: 'https:', origin: 'https://x', pathname: '/', search: '' };
   globalThis.fetch = async (url, opt = {}) => {
     const u = new URL(url); const p = decodeURIComponent(u.pathname.replace('/v1.0', ''));
+    if (u.host === 'dl.example') {
+      const [a, b] = /bytes=(\d+)-(\d+)/.exec(opt.headers.Range).slice(1).map(Number);
+      ranges++;
+      return new Response(items.get(p.slice(1)).data.slice(a, b + 1), { status: 206 });
+    }
     const ok = (j, s = 200) => new Response(JSON.stringify(j), { status: s });
     if (p === '/me/drive/special/approot') return ok({ id: ROOT });
     let m;
@@ -39,6 +58,7 @@ async function run(bundle) {
       if (page * 4 + 4 < all.length) return ok({ value: chunk, '@odata.nextLink': `https://graph.microsoft.com/v1.0/me/drive/items/${ROOT}/delta?since=${since}&page=${page + 1}` });
       return ok({ value: chunk, '@odata.deltaLink': `https://graph.microsoft.com/v1.0/me/drive/items/${ROOT}/delta?since=${ver}` });
     }
+    if ((m = /^\/me\/drive\/items\/([\w!]+)$/.exec(p)) && !opt.method) return ok({ id: m[1], '@microsoft.graph.downloadUrl': `https://dl.example/${m[1]}` });
     if ((m = /^\/me\/drive\/items\/(\w+)\/content$/.exec(p))) { downloads++; return new Response(items.get(m[1]).data); }
     if ((m = /^\/me\/drive\/items\/root:\/(.+):\/content$/.exec(p)) && opt.method === 'PUT') {
       const path = m[1]; let it = pathItem(path);
@@ -52,7 +72,9 @@ async function run(bundle) {
   };
   const { onedriveFs } = await import(bundle);
   const fs = await onedriveFs();
-  assert.deepEqual((await fs.list('')).folders.sort(), ['.obsidian', 'Note Bibbia']);
+  assert.equal(downloads, 1, 'all\'avvio si scarica solo l\'indice dei pacchetti');
+  downloads = 0;
+  assert.deepEqual((await fs.list('')).folders.sort(), ['.lampada', '.obsidian', '.pacchetti', 'Note Bibbia'], '.lampada c\'è anche se sta solo nei pacchetti');
   assert.equal((await fs.list('Note Bibbia')).files.length, 6);
   assert.equal((await fs.stat('.obsidian/plugins/lampada/data.json')).type, 'file');
   assert.equal(await fs.stat('manca.md'), null);
@@ -68,6 +90,17 @@ async function run(bundle) {
   assert.equal(new TextDecoder().decode(await fs.read('Note Bibbia/a.md')), '# A2');
   assert.equal(await fs.stat('Note Bibbia/n0.md'), null);
   await fs.remove('Note Bibbia/n1.md'); assert.equal(await fs.stat('Note Bibbia/n1.md'), null);
+  // Pacchetti: elenco, dimensioni vere, lettura di un pezzo solo, poi dalla cache
+  assert.deepEqual((await fs.list('.lampada/markdown/nwt')).files.sort(), ['gen.md', 'img.jpg']);
+  assert.equal((await fs.stat('.lampada/markdown/nwt/gen.md')).size, testo.length);
+  assert.equal((await fs.stat('.lampada/markdown')).type, 'folder');
+  assert.equal(new TextDecoder().decode(await fs.read('.lampada/markdown/nwt/gen.md')), new TextDecoder().decode(testo), 'testo decompresso');
+  assert.deepEqual([...new Uint8Array(await fs.read('.lampada/markdown/nwt/img.jpg'))], [255, 216, 9, 9], 'immagine così com\'è');
+  assert.equal(ranges, 2, 'un pezzo per file, non il pacchetto intero');
+  await fs.read('.lampada/markdown/nwt/gen.md'); assert.equal(ranges, 2, 'seconda volta dalla cache');
+  // Scritto qui dentro .lampada: vale più del pacchetto
+  await fs.write('.lampada/markdown/nwt/gen.md', 'mio');
+  assert.equal(new TextDecoder().decode(await fs.read('.lampada/markdown/nwt/gen.md')), 'mio');
   // Riapertura: l'elenco viene dal browser, poi solo le modifiche
   const fs2 = await onedriveFs(); assert.equal((await fs2.list('Note Bibbia')).files.length, 4);
   console.log('tutto ok');

@@ -5,6 +5,9 @@
  * - Accesso: codice + PKCE dal browser (app registrata come "applicazione a pagina singola"), niente segreti.
  * - Elenco dei file: una volta tutto con /delta, poi solo le modifiche; resta nel browser (IndexedDB).
  * - Contenuto: scaricato quando serve e tenuto nel browser, finché OneDrive non dice che è cambiato (cTag).
+ * - La biblioteca (.lampada) arriva a pacchetti (formato in src/onedrive.js di Lampada): .pacchetti/indice.json.gz dice
+ *   dove sta ogni file, e di un pacchetto si chiedono a OneDrive solo i byte di quel file. Un file scritto qui
+ *   (fuori dai pacchetti) vale più di quello nel pacchetto.
  */
 import { idbGet, idbSet } from './vault.js';
 
@@ -15,6 +18,7 @@ const SCOPE = 'Files.ReadWrite.AppFolder offline_access';
 const GRAPH = 'https://graph.microsoft.com/v1.0';
 const TOKEN_KEY = 'lampada-od-token';
 const INDEX_KEY = 'od-index';
+const PACK_INDEX = '.pacchetti/indice.json.gz';
 
 const ls = {
   get(k) { try { return localStorage.getItem(k) || ''; } catch (e) { return ''; } },
@@ -28,6 +32,11 @@ const toBuf = (d) => (typeof d === 'string' ? enc.encode(d) : d instanceof Array
 const segs = (p) => p.split('/').map(encodeURIComponent).join('/');
 const parentOf = (p) => p.split('/').slice(0, -1).join('/');
 const nameOf = (p) => p.split('/').pop();
+
+async function squeeze(bytes, format, inflate) {
+  const stream = new Blob([bytes]).stream().pipeThrough(inflate ? new DecompressionStream(format) : new CompressionStream(format));
+  return new Uint8Array(await new Response(stream).arrayBuffer());
+}
 
 /* ---------------- Accesso ---------------- */
 
@@ -108,6 +117,7 @@ async function onedriveFs(progress) {
   const root = await json('/me/drive/special/approot?$select=id');
   const saved = await idbGet(INDEX_KEY);
   const st = saved && saved.root === root.id ? saved : { root: root.id, items: {}, delta: null };
+  let packs = (await idbGet('od-packs')) || { c: null, files: {} };
   let byPath = new Map();
   let kids = new Map();
 
@@ -127,6 +137,14 @@ async function onedriveFs(progress) {
     for (const id of Object.keys(st.items)) {
       const p = pathOf(id, memo);
       if (p != null) byPath.set(p, { id, ...st.items[id] });
+    }
+    // I file dei pacchetti, dove non c'è già un file vero; con le loro cartelle.
+    for (const [p, e] of Object.entries(packs.files)) {
+      if (byPath.has(p)) continue;
+      const pk = byPath.get(`.pacchetti/${e[0]}.bin`);
+      if (!pk) continue;
+      byPath.set(p, { pk: pk.id, v: e, f: false, s: e[3], t: e[4], c: `${pk.c}@${e[1]}` });
+      for (let d = parentOf(p); d && !byPath.has(d); d = parentOf(d)) byPath.set(d, { f: true, t: 0 });
     }
     for (const [p, it] of byPath) {
       if (!p) continue;
@@ -170,11 +188,38 @@ async function onedriveFs(progress) {
       }
     }
     rebuild();
+    // Indice dei pacchetti nuovo: si scarica (gzip) e si rifà l'elenco.
+    const ix = byPath.get(PACK_INDEX);
+    if (ix && ix.c !== packs.c) {
+      const raw = await (await graph(`/me/drive/items/${ix.id}/content`)).arrayBuffer();
+      const j = JSON.parse(new TextDecoder().decode(await squeeze(raw, 'gzip', true)));
+      packs = { c: ix.c, files: j.files || {} };
+      await idbSet('od-packs', packs);
+      rebuild();
+    }
     await idbSet(INDEX_KEY, st);
     const changed = [];
     for (const [p, it] of byPath) if (!it.f && before.get(p) !== it.c) changed.push(p);
     for (const p of before.keys()) if (!byPath.has(p)) changed.push(p);
     return before.size ? changed : [];
+  }
+
+  /** I byte off…off+len-1 di un pacchetto: l'indirizzo di download di OneDrive (vale circa un'ora) accetta Range. */
+  const urls = new Map();
+  async function range(id, off, len, retry) {
+    let u = urls.get(id);
+    if (!u || retry || Date.now() > u.until) {
+      const j = await json(`/me/drive/items/${id}?$select=id,@microsoft.graph.downloadUrl`);
+      u = { url: j['@microsoft.graph.downloadUrl'], until: Date.now() + 30 * 60e3 };
+      urls.set(id, u);
+    }
+    const r = await fetch(u.url, { headers: { Range: `bytes=${off}-${off + len - 1}` } });
+    if (!r.ok) {
+      if (!retry) return range(id, off, len, true);
+      throw new Error(`OneDrive ${r.status}`);
+    }
+    const buf = await r.arrayBuffer();
+    return r.status === 206 ? buf : buf.slice(off, off + len);
   }
 
   const item = (p) => {
@@ -188,8 +233,9 @@ async function onedriveFs(progress) {
     await idbSet(INDEX_KEY, st);
   };
 
+  /** Le cartelle che esistono solo nei pacchetti non hanno id: si creano davvero quando serve scriverci dentro. */
   async function mkdir(p) {
-    if (!p || byPath.has(p)) return;
+    if (!p || byPath.get(p)?.id) return;
     await mkdir(parentOf(p));
     try {
       await remember(await json(`/me/drive/items/${item(parentOf(p)).id}/children`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ name: nameOf(p), folder: {}, '@microsoft.graph.conflictBehavior': 'fail' }) }));
@@ -221,8 +267,9 @@ async function onedriveFs(progress) {
   }
 
   async function remove(p) {
-    await graph(`/me/drive/items/${item(p).id}`, { method: 'DELETE' });
     const id = item(p).id;
+    if (!id) return; // dentro un pacchetto: lo toglie Lampada, quando cambia la biblioteca
+    await graph(`/me/drive/items/${id}`, { method: 'DELETE' });
     for (const [q, it] of byPath) if (q === p || q.startsWith(`${p}/`)) delete st.items[it.id];
     delete st.items[id];
     rebuild();
@@ -242,7 +289,12 @@ async function onedriveFs(progress) {
       const it = item(p);
       const c = await idbGet(`od:${p}`);
       if (c && c.c === it.c) return c.d;
-      const d = await (await graph(`/me/drive/items/${it.id}/content`)).arrayBuffer();
+      let d;
+      if (it.v) {
+        const [, off, len, , , z] = it.v;
+        const slice = await range(it.pk, off, len);
+        d = z ? (await squeeze(slice, 'deflate-raw', true)).buffer : slice;
+      } else d = await (await graph(`/me/drive/items/${it.id}/content`)).arrayBuffer();
       idbSet(`od:${p}`, { c: it.c, d });
       return d;
     },
