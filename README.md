@@ -14,6 +14,14 @@ Il browser si ricorda la cartella: le volte dopo basta un clic su **Riapri**.
 - La prima apertura legge tutte le note e può durare un po'. Dalla volta dopo rilegge solo quelle cambiate.
 - Comandi: **Ctrl+P**. Impostazioni: **Ctrl+,**. Ci sono anche nel pulsantino ⋯ in basso a sinistra.
 
+## Da OneDrive, senza scaricare niente
+
+Sui computer dove non si possono scaricare file (per esempio quelli dell'ufficio) Lampada web si apre online: **https://rubengrep.github.io/lampada-web/** → **Entra con Microsoft (OneDrive)**.
+
+- Il vault arriva dalla cartella `App/Lampada` del tuo OneDrive personale, dove lo mette Lampada in Obsidian.
+- Microsoft dà alla pagina il permesso di vedere **solo** quella cartella, non il resto di OneDrive. Il permesso resta nel tuo browser: non passa da nessun server di Lampada. Si toglie su account.microsoft.com → Privacy → App con accesso.
+- Chi preferisce usare una propria app Microsoft invece di quella di Lampada scrive il suo ID in [prova.html](https://rubengrep.github.io/lampada-web/prova.html) → Avanzate.
+
 ## Cosa fa e cosa no
 
 - **Funziona come in Obsidian:** Bibbia, Biblioteca, Oggi, SCRABB, Chiedi (con la chiave OpenRouter), evidenziazioni, segnalibri e risposte. I dati sono quelli del vault: quello che cambi qui lo vedi anche in Obsidian, dopo la sincronizzazione.

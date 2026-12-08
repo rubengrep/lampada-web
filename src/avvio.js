@@ -4,6 +4,7 @@
  */
 import { FuzzySuggestModal, Keymap, Menu, Modal, Notice, Scope, Workspace } from './obsidian.js';
 import { FileManager, MetadataCache, Vault, handleFs, httpFs, idbGet, idbSet, resolveImages } from './vault.js';
+import * as onedrive from './onedrive.js';
 import LampadaPlugin from 'lampada/src/main.js';
 import manifest from 'lampada/manifest.json';
 import CSS_BASE from './base.css';
@@ -24,7 +25,7 @@ document.body.addClass('is-desktop', 'lmp-web');
 
 const start = document.body.createDiv('lmp-web-start');
 start.createEl('h1', { text: 'Lampada' });
-const info = start.createEl('p', { text: 'Scegli la cartella del vault (quella con dentro .obsidian e .lampada).' });
+const info = start.createEl('p', { text: onedrive.available() ? 'Apri il vault da OneDrive o da una cartella del computer.' : 'Scegli la cartella del vault (quella con dentro .obsidian e .lampada).' });
 const buttons = start.createDiv('lmp-web-buttons');
 const status = start.createEl('p', 'lmp-web-status');
 
@@ -53,12 +54,26 @@ async function reopen(dir) {
   }
 }
 
+async function openOneDrive() {
+  buttons.hide();
+  info.setText('Apro OneDrive…');
+  try {
+    await boot(await onedrive.onedriveFs((n) => info.setText(`Elenco dei file su OneDrive: ${n}…`)));
+  } catch (e) {
+    console.error(e);
+    buttons.show();
+    fail(`OneDrive non aperto: ${e.message}`);
+  }
+}
+
 async function boot(fs) {
   buttons.hide();
   info.setText(`Apro «${fs.name}»…`);
   if (!(await fs.stat(`${PLUGIN_DIR}/data.json`)) && !(await fs.stat('.lampada'))) {
     buttons.show();
-    return fail('In questa cartella non c’è Lampada (manca .obsidian/plugins/lampada o .lampada). Scegli la cartella del vault.');
+    return fail(fs.sync
+      ? 'Su OneDrive non c’è ancora il vault. In Obsidian: Impostazioni → Lampada → «Usa Lampada anche sul web».'
+      : 'In questa cartella non c’è Lampada (manca .obsidian/plugins/lampada o .lampada). Scegli la cartella del vault.');
   }
   const app = (window.app = {
     isMobile: false,
@@ -110,6 +125,25 @@ async function boot(fs) {
   app.scope.register(['Mod'], 'p', () => (new CommandModal(app).open(), false));
   app.scope.register(['Mod'], ',', () => (app.setting.open(), false));
   window.addEventListener('beforeunload', () => plugin.onunload());
+  if (fs.sync) followRemote(app, fs);
+}
+
+/** OneDrive: ogni minuto (e quando si torna sulla pagina) porta dentro quello che è cambiato altrove, come il watcher di Obsidian. */
+function followRemote(app, fs) {
+  let busy = false;
+  const check = async () => {
+    if (busy || document.hidden) return;
+    busy = true;
+    try {
+      for (const p of await fs.sync()) (await fs.stat(p)) ? await app.vault.touched(p) : app.vault.gone(p);
+    } catch (e) {
+      console.warn('[lampada web] OneDrive', e);
+    } finally {
+      busy = false;
+    }
+  };
+  setInterval(check, 60e3);
+  document.addEventListener('visibilitychange', check);
 }
 
 function runCommand(c) {
@@ -155,20 +189,28 @@ function addCorner(app) {
   const b = document.body.createEl('button', { cls: 'lmp-web-corner clickable-icon', attr: { 'aria-label': 'Comandi e impostazioni', title: 'Comandi (Ctrl+P) e impostazioni (Ctrl+,)' } });
   b.setText('⋯');
   b.addEventListener('click', (e) => {
-    new Menu()
+    const m = new Menu()
       .addItem((i) => i.setTitle('Comandi…').setIcon('search').onClick(() => new CommandModal(app).open()))
       .addItem((i) => i.setTitle('Impostazioni').setIcon('settings').onClick(() => app.setting.open()))
-      .addItem((i) => i.setTitle('Cambia cartella').setIcon('folder-open').onClick(() => location.reload()))
-      .showAtMouseEvent(e);
+      .addItem((i) => i.setTitle('Cambia cartella').setIcon('folder-open').onClick(() => location.reload()));
+    if (app.vault.adapter.fs.sync) m.addItem((i) => i.setTitle('Esci da OneDrive').setIcon('log-out').onClick(() => (onedrive.signOut(), location.reload())));
+    m.showAtMouseEvent(e);
   });
 }
 
 (async () => {
   const server = new URLSearchParams(location.search).get('server');
   if (server) return boot(httpFs(server.replace(/\/$/, ''))).catch((e) => (console.error(e), fail(e.message)));
+  const back = await onedrive.finishSignIn();
+  if (back === 'ok') return openOneDrive();
+  if (back) fail(`Microsoft: ${back}`);
+  if (onedrive.available()) {
+    buttons.createEl('button', { cls: 'mod-cta', text: onedrive.signedIn() ? 'Apri da OneDrive' : 'Entra con Microsoft (OneDrive)' })
+      .addEventListener('click', () => (onedrive.signedIn() ? openOneDrive() : onedrive.signIn()));
+  }
   const saved = await idbGet('vault-handle');
   if (saved) buttons.createEl('button', { cls: 'mod-cta', text: `Riapri «${saved.name}»` }).addEventListener('click', () => reopen(saved));
-  buttons.createEl('button', { cls: saved ? '' : 'mod-cta', text: saved ? 'Scegli un’altra cartella' : 'Apri la cartella del vault' }).addEventListener('click', pick);
+  buttons.createEl('button', { cls: saved || onedrive.available() ? '' : 'mod-cta', text: saved ? 'Scegli un’altra cartella' : 'Apri la cartella del vault' }).addEventListener('click', pick);
 })();
 
 window.addEventListener('unhandledrejection', (e) => console.error('[lampada web]', e.reason));

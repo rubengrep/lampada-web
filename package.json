@@ -12,6 +12,7 @@
   },
   "scripts": {
     "build": "node scripts/build.js",
-    "prova": "node scripts/server-prova.js"
+    "prova": "node scripts/server-prova.js",
+    "test": "node scripts/prova-onedrive.js"
   }
 }
