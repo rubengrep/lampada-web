@@ -216,7 +216,7 @@ function addCorner(app) {
     }
   }
   const saved = await idbGet('vault-handle');
-  if (saved) buttons.createEl('button', { cls: 'mod-cta', text: `Riapri «${saved.name}»` }).addEventListener('click', () => reopen(saved));
+  if (saved) buttons.createEl('button', { cls: onedrive.available() ? '' : 'mod-cta', text: `Riapri «${saved.name}»` }).addEventListener('click', () => reopen(saved));
   buttons.createEl('button', { cls: saved || onedrive.available() ? '' : 'mod-cta', text: saved ? 'Scegli un’altra cartella' : 'Apri la cartella del vault' }).addEventListener('click', pick);
 })();
 
