@@ -19,7 +19,8 @@ Il browser si ricorda la cartella: le volte dopo basta un clic su **Riapri**.
 Sui computer dove non si possono scaricare file (per esempio quelli dell'ufficio) Lampada web si apre online: **https://rubengrep.github.io/lampada-web/** → **Entra con Microsoft (OneDrive)**.
 
 - Il vault arriva dalla cartella `App/Lampada` del tuo OneDrive personale, dove lo mette Lampada in Obsidian.
-- Microsoft dà alla pagina il permesso di vedere **solo** quella cartella, non il resto di OneDrive. Il permesso resta nel tuo browser: non passa da nessun server di Lampada. Si toglie su account.microsoft.com → Privacy → App con accesso.
+- Microsoft dà alla pagina il permesso di vedere **solo** quella cartella, non il resto di OneDrive. Il permesso resta nel tuo browser: non passa da nessun server di Lampada.
+- **Scollegare:** **Esci da OneDrive** (nella pagina iniziale, o nel menu ⋯) toglie il permesso da quel browser e cancella i file di Lampada che il browser aveva tenuto. Per toglierlo ovunque: account.microsoft.com → Privacy → App e servizi con accesso → l'app di Lampada → Rimuovi.
 - Chi preferisce usare una propria app Microsoft invece di quella di Lampada scrive il suo ID in [prova.html](https://rubengrep.github.io/lampada-web/prova.html) → Avanzate.
 
 ## Cosa fa e cosa no

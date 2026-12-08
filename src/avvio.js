@@ -193,7 +193,7 @@ function addCorner(app) {
       .addItem((i) => i.setTitle('Comandi…').setIcon('search').onClick(() => new CommandModal(app).open()))
       .addItem((i) => i.setTitle('Impostazioni').setIcon('settings').onClick(() => app.setting.open()))
       .addItem((i) => i.setTitle('Cambia cartella').setIcon('folder-open').onClick(() => location.reload()));
-    if (app.vault.adapter.fs.sync) m.addItem((i) => i.setTitle('Esci da OneDrive').setIcon('log-out').onClick(() => (onedrive.signOut(), location.reload())));
+    if (app.vault.adapter.fs.sync) m.addItem((i) => i.setTitle('Esci da OneDrive e cancella i dati da questo browser').setIcon('log-out').onClick(() => onedrive.signOut().then(() => location.reload())));
     m.showAtMouseEvent(e);
   });
 }
@@ -207,6 +207,13 @@ function addCorner(app) {
   if (onedrive.available()) {
     buttons.createEl('button', { cls: 'mod-cta', text: onedrive.signedIn() ? 'Apri da OneDrive' : 'Entra con Microsoft (OneDrive)' })
       .addEventListener('click', () => (onedrive.signedIn() ? openOneDrive() : onedrive.signIn()));
+    if (onedrive.signedIn()) {
+      buttons.createEl('button', { text: 'Esci da OneDrive', attr: { title: 'Toglie il permesso da questo browser e cancella i file di Lampada che il browser aveva tenuto. Il vault su OneDrive resta com’è.' } })
+        .addEventListener('click', async () => {
+          await onedrive.signOut();
+          location.reload();
+        });
+    }
   }
   const saved = await idbGet('vault-handle');
   if (saved) buttons.createEl('button', { cls: 'mod-cta', text: `Riapri «${saved.name}»` }).addEventListener('click', () => reopen(saved));

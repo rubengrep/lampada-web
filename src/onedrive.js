@@ -53,7 +53,32 @@ async function signIn() {
   location.href = `${AUTH}/authorize?${q}`;
 }
 
-function signOut() { ls.set(TOKEN_KEY, null); }
+/**
+ * Esci: toglie il permesso da questo browser e cancella tutto quello che Lampada web ha tenuto da OneDrive
+ * (elenco, file già letti, dati delle note, impostazioni di questo browser). Il vault su OneDrive resta com'è.
+ */
+async function signOut() {
+  ls.set(TOKEN_KEY, null);
+  try {
+    for (const k of Object.keys(localStorage)) if (k.startsWith('OneDrive-')) localStorage.removeItem(k);
+  } catch (e) {
+    /* niente localStorage */
+  }
+  await new Promise((res) => {
+    const r = indexedDB.open('lampada-web', 1);
+    r.onupgradeneeded = () => r.result.createObjectStore('kv');
+    r.onerror = res;
+    r.onsuccess = () => {
+      const tx = r.result.transaction('kv', 'readwrite');
+      const store = tx.objectStore('kv');
+      store.getAllKeys().onsuccess = (e) => {
+        for (const k of e.target.result) if (typeof k === 'string' && (k.startsWith('od') || k === 'meta:OneDrive')) store.delete(k);
+      };
+      tx.oncomplete = res;
+      tx.onerror = res;
+    };
+  });
+}
 
 async function tokenRequest(params) {
   const body = new URLSearchParams({ client_id: clientId(), scope: SCOPE, ...params });
@@ -84,7 +109,7 @@ async function token(force) {
   try {
     await tokenRequest({ grant_type: 'refresh_token', refresh_token: t.r });
   } catch (e) {
-    signOut();
+    ls.set(TOKEN_KEY, null); // solo il permesso scaduto: i file già letti restano
     await signIn();
     throw new Error('Accesso scaduto: rientro in OneDrive…');
   }
