@@ -1,0 +1,125 @@
+<!doctype html>
+<html lang="it">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Prova Lampada web</title>
+<style>
+  :root { --bg: #ffffff; --fg: #222222; --muted: #666666; --accent: #8a5cf5; }
+  @media (prefers-color-scheme: dark) { :root { --bg: #1e1e1e; --fg: #dadada; --muted: #a0a0a0; } }
+  body { font: 15px/1.5 system-ui, sans-serif; margin: 24px auto; max-width: 720px; padding: 0 16px; background: var(--bg); color: var(--fg); }
+  input { font: inherit; width: 100%; padding: 6px 8px; margin-bottom: 8px; box-sizing: border-box; }
+  button { font: inherit; padding: 8px 14px; margin: 8px 8px 0 0; background: var(--accent); color: #fff; border: 0; border-radius: 6px; cursor: pointer; }
+  li { margin: 4px 0; word-break: break-word; }
+  .muted { color: var(--muted); font-size: 13px; }
+</style>
+</head>
+<body>
+<h1>Prova Lampada web</h1>
+<p>Controlla se da questo computer Lampada web può usare il tuo cloud <b>personale</b>.
+La pagina vede solo la cartella di Lampada, ci scrive un file di prova e lo rilegge. Non manda niente a nessuno: parla solo con Microsoft o Google.</p>
+<button id="ms">Prova con Microsoft (OneDrive)</button>
+<button id="gg">Prova con Google (Drive)</button>
+<ul id="out"></ul>
+<details>
+<summary>Avanzate: usa una tua app</summary>
+<p class="muted">Se preferisci non usare l'app di Lampada, registrane una tua su Microsoft o Google e scrivi qui il suo ID (client ID).
+Come indirizzo di ritorno (redirect URI) registra: <code id="uri"></code>. Lascia vuoto per usare l'app di Lampada.</p>
+<label>ID della tua app Microsoft:<br><input id="msOwn" placeholder="00000000-0000-0000-0000-000000000000"></label>
+<label>ID della tua app Google:<br><input id="ggOwn" placeholder="…apps.googleusercontent.com"></label>
+</details>
+<p class="muted">Se compare ❌ subito dopo l'accesso, probabilmente il computer non permette gli account personali.</p>
+<script>
+// Gli ID delle app registrate da Lampada (non sono segreti: identificano l'app, non danno accesso a nessun dato).
+// Chi preferisce usa la propria app: il suo ID, scritto in «Avanzate», resta in questo browser e vale al posto di questi.
+const LAMPADA_MS = '';
+const LAMPADA_GG = '';
+
+const store = { get: (k) => { try { return localStorage.getItem(k) || ''; } catch (e) { return ''; } }, set: (k, v) => { try { localStorage.setItem(k, v); } catch (e) {} } };
+for (const [id, key] of [['msOwn', 'lampada-ms-client'], ['ggOwn', 'lampada-gg-client']]) {
+  const el = document.getElementById(id);
+  el.value = store.get(key);
+  el.onchange = () => { store.set(key, el.value.trim()); location.reload(); };
+}
+const MS_CLIENT = store.get('lampada-ms-client') || LAMPADA_MS;
+const GG_CLIENT = store.get('lampada-gg-client') || LAMPADA_GG;
+
+const redirect = location.origin + location.pathname;
+const out = document.getElementById('out');
+document.getElementById('uri').textContent = redirect;
+const log = (ok, msg) => out.insertAdjacentHTML('beforeend', `<li>${ok ? '✅' : '❌'} ${String(msg).replace(/</g, '&lt;')}</li>`);
+const b64url = (buf) => btoa(String.fromCharCode(...new Uint8Array(buf))).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
+const stamp = () => `Prova di Lampada web, ${new Date().toLocaleString('it-IT')}`;
+
+async function call(url, token, opt = {}) {
+  const r = await fetch(url, { ...opt, headers: { Authorization: `Bearer ${token}`, ...opt.headers } });
+  if (!r.ok) throw new Error(`${r.status} ${(await r.text()).slice(0, 200)}`);
+  return r;
+}
+
+// Microsoft: account personali, codice + PKCE, solo la cartella dell'app (Applicazioni/Lampada).
+const MS_AUTH = 'https://login.microsoftonline.com/consumers/oauth2/v2.0';
+const MS_SCOPE = 'Files.ReadWrite.AppFolder User.Read';
+const GRAPH = 'https://graph.microsoft.com/v1.0';
+
+document.getElementById('ms').onclick = async () => {
+  if (!MS_CLIENT) return log(false, 'Manca l’app Microsoft: scrivi l’ID della tua in «Avanzate».');
+  const verifier = b64url(crypto.getRandomValues(new Uint8Array(48)));
+  sessionStorage.setItem('verifier', verifier);
+  const challenge = b64url(await crypto.subtle.digest('SHA-256', new TextEncoder().encode(verifier)));
+  const q = new URLSearchParams({ client_id: MS_CLIENT, response_type: 'code', redirect_uri: redirect, scope: MS_SCOPE, code_challenge: challenge, code_challenge_method: 'S256', prompt: 'select_account', state: 'ms' });
+  location.href = `${MS_AUTH}/authorize?${q}`;
+};
+
+async function testMs(code) {
+  const body = new URLSearchParams({ client_id: MS_CLIENT, grant_type: 'authorization_code', code, redirect_uri: redirect, code_verifier: sessionStorage.getItem('verifier'), scope: MS_SCOPE });
+  const j = await (await fetch(`${MS_AUTH}/token`, { method: 'POST', body })).json();
+  if (!j.access_token) return log(false, `Accesso Microsoft non riuscito: ${j.error_description || j.error}`);
+  log(true, 'Accesso Microsoft riuscito');
+  const t = j.access_token;
+  const text = stamp();
+  await call(`${GRAPH}/me/drive/special/approot:/prova.txt:/content`, t, { method: 'PUT', headers: { 'Content-Type': 'text/plain' }, body: text });
+  log(true, 'Scrittura nella cartella Applicazioni/Lampada di OneDrive');
+  const back = await (await call(`${GRAPH}/me/drive/special/approot:/prova.txt:/content`, t)).text();
+  log(back === text, `Rilettura: «${back}»`);
+}
+
+// Google: token dal browser, solo i file creati da Lampada (drive.file).
+const GG_SCOPE = 'https://www.googleapis.com/auth/drive.file';
+
+document.getElementById('gg').onclick = () => {
+  if (!GG_CLIENT) return log(false, 'Manca l’app Google: scrivi l’ID della tua in «Avanzate».');
+  const q = new URLSearchParams({ client_id: GG_CLIENT, response_type: 'token', redirect_uri: redirect, scope: GG_SCOPE, prompt: 'select_account', state: 'gg' });
+  location.href = `https://accounts.google.com/o/oauth2/v2/auth?${q}`;
+};
+
+async function testGg(t) {
+  log(true, 'Accesso Google riuscito');
+  const text = stamp();
+  const meta = { name: 'Lampada - prova.txt', mimeType: 'text/plain' };
+  const form = new FormData();
+  form.append('metadata', new Blob([JSON.stringify(meta)], { type: 'application/json' }));
+  form.append('file', new Blob([text], { type: 'text/plain' }));
+  const f = await (await call('https://www.googleapis.com/upload/drive/v3/files?uploadType=multipart', t, { method: 'POST', body: form })).json();
+  log(true, 'Scrittura nel tuo Google Drive («Lampada - prova.txt»)');
+  const back = await (await call(`https://www.googleapis.com/drive/v3/files/${f.id}?alt=media`, t)).text();
+  log(back === text, `Rilettura: «${back}»`);
+}
+
+(async () => {
+  const q = new URLSearchParams(location.search);
+  const h = new URLSearchParams(location.hash.slice(1));
+  const err = q.get('error') || h.get('error');
+  const state = q.get('state') || h.get('state');
+  if (q.toString() || h.toString()) history.replaceState(null, '', redirect);
+  try {
+    if (err) log(false, `${state === 'gg' ? 'Google' : 'Microsoft'}: ${q.get('error_description') || err}`);
+    else if (state === 'ms' && q.get('code')) await testMs(q.get('code'));
+    else if (state === 'gg' && h.get('access_token')) await testGg(h.get('access_token'));
+  } catch (e) {
+    log(false, `Bloccato: ${e.message}`);
+  }
+})();
+</script>
+</body>
+</html>
