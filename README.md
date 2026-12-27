@@ -47,3 +47,7 @@ Il codice di Lampada resta nel suo repo. Qui c'è solo lo strato che fa le veci 
 
 - **Build:** `npm run build` genera `dist/lampada.html`, con Lampada alla versione `lampada` di `package.json` scaricata da GitHub. Per usare una cartella locale: `LAMPADA_DIR=/percorso/di/lampada npm run build`.
 - **Prova senza scegliere la cartella:** `node scripts/server-prova.js <vault>`. Il server legge il vault senza modificarlo: le scritture restano in memoria.
+
+## Licenza
+
+[GPL-3.0](LICENSE). Puoi usare, studiare, modificare e condividere il codice. Se distribuisci una versione modificata, pubblica il suo codice con la stessa licenza e conserva la dicitura «Based on Lampada by rubengrep» con il link a [Lampada](https://github.com/rubengrep/lampada) ([dettagli](NOTICE.md), in inglese). Le versioni pubblicate prima del cambio restano con licenza MIT.

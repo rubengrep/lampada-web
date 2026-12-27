@@ -80,7 +80,16 @@ for (const [, n] of code.matchAll(/['"`]([a-z][a-z0-9-]*)['"`]/g)) {
 
   const bundle = result.outputFiles[0].text.replace(/<\/(script)/gi, '<\\/$1');
   const { version } = JSON.parse(fs.readFileSync(path.join(lampada, 'manifest.json'), 'utf8'));
+  // Licenze nella pagina: chi riceve solo il file deve trovarle lì (legalComments le toglie dal codice). "--" chiuderebbe il commento.
+  const text = (f) => (fs.existsSync(f) ? fs.readFileSync(f, 'utf8').trim() : '');
+  const lib = (n) => text(path.join(mods, n, fs.readdirSync(path.join(mods, n)).find((f) => /^licen[sc]e/i.test(f)) || 'LICENSE'));
+  const notices = [text(path.join(root, 'NOTICE.md')), 'License: https://www.gnu.org/licenses/gpl-3.0.html\nSource: https://github.com/rubengrep/lampada-web', text(path.join(lampada, 'NOTICE.md')),
+    ['Leaflet', text(path.join(lampada, 'src', 'vendor', 'leaflet-LICENSE.txt'))], ...['marked', 'yaml', 'lucide-static'].map((n) => [n, lib(n)]), ['Fonts', text(path.join(lampada, 'LICENSE-fonts.txt'))]]
+    .map((x) => (Array.isArray(x) ? `===== ${x[0]} =====\n\n${x[1]}` : x)).filter(Boolean).join('\n\n').replace(/-(?=-)/g, '- ');
   const html = `<!doctype html>
+<!--
+${notices}
+-->
 <html lang="it">
 <head>
 <meta charset="utf-8">

@@ -2,6 +2,7 @@
   "name": "lampada-web",
   "version": "0.1.0",
   "private": true,
+  "license": "GPL-3.0-or-later",
   "description": "Lampada web viewer: il plugin Lampada in una pagina HTML, per i computer dove non si può installare Obsidian.",
   "lampada": "0.23.0",
   "buildDeps": {
