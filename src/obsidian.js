@@ -896,7 +896,11 @@ class MarkdownRenderer extends Component {
 
 const moment = window.moment;
 
+// Il testo dei PDF non si legge nel browser (Lampada controlla Platform.isWeb prima): serve solo perché il codice lo importa.
+const loadPdfJs = () => Promise.reject(new Error('PDF.js non disponibile'));
+
 export {
+  loadPdfJs,
   Platform, normalizePath, parseYaml, stringifyYaml, debounce, setIcon, getIcon, getLanguage, requestUrl,
   Events, Component, Scope, Keymap, Notice, Modal, SuggestModal, FuzzySuggestModal, Menu, MenuItem,
   Setting, PluginSettingTab, TextComponent, TextAreaComponent, ToggleComponent, DropdownComponent, SliderComponent, ButtonComponent, ExtraButtonComponent,
